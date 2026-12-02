@@ -1,3 +1,5 @@
+import base64
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,6 +38,20 @@ def _normalize_supabase_url(url: str) -> str:
     return cleaned
 
 
+def _normalize_brevo_api_key(raw_key: str) -> str:
+    """Accepts either a raw Brevo 'xkeysib-...' key or a Brevo MCP base64 JSON token."""
+    cleaned = raw_key.strip()
+    if not cleaned or cleaned.startswith("xkeysib-"):
+        return cleaned
+    try:
+        decoded = json.loads(base64.b64decode(cleaned).decode("utf-8"))
+        if isinstance(decoded, dict) and isinstance(decoded.get("api_key"), str):
+            return decoded["api_key"].strip()
+    except Exception:
+        pass
+    return cleaned
+
+
 @dataclass(frozen=True)
 class Settings:
     # Tier 2: Gemini Vision AI
@@ -56,7 +72,7 @@ class Settings:
     smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
 
     # Brevo HTTPS Email API (port 443 — works on Render Free Tier where SMTP ports are blocked)
-    brevo_api_key: str = os.getenv("BREVO_API_KEY", "").strip()
+    brevo_api_key: str = _normalize_brevo_api_key(os.getenv("BREVO_API_KEY", ""))
     brevo_sender_email: str = os.getenv("BREVO_SENDER_EMAIL", "").strip()
 
     # Twilio WhatsApp & SMS Alert Configuration
@@ -132,7 +148,7 @@ def get_settings() -> Settings:
         gmail_app_password=os.getenv("GMAIL_APP_PASSWORD", "").strip(),
         smtp_host=os.getenv("SMTP_HOST", "smtp.gmail.com").strip(),
         smtp_port=int(os.getenv("SMTP_PORT", "587")),
-        brevo_api_key=os.getenv("BREVO_API_KEY", "").strip(),
+        brevo_api_key=_normalize_brevo_api_key(os.getenv("BREVO_API_KEY", "")),
         brevo_sender_email=os.getenv("BREVO_SENDER_EMAIL", "").strip(),
         twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", "").strip(),
         twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", "").strip(),
