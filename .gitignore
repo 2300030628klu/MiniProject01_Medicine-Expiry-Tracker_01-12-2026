@@ -1,0 +1,28 @@
+# Environment files (NEVER commit real secrets)
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+backend/.env
+frontend/.env
+
+# Python
+**/__pycache__/
+*.py[cod]
+backend/.venv/
+backend/venv/
+.pytest_cache/
+backend/.pytest_cache/
+backend/medtrack_local.db
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
