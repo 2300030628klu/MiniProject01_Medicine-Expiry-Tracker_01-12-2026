@@ -1,9 +1,12 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from config import Settings, get_settings
 from models import (
@@ -199,6 +202,26 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         """Sends automated reminder emails for all medicines expiring within <=30 days across Shopkeeper & Patient Box."""
         live_settings = custom_settings or get_settings()
         return run_reminder_expiry_check(repo, live_settings, deduplicate_today=False)
+
+    # Serve built React SPA (frontend/dist) in production so UI + API share one HTTPS origin
+    frontend_dist = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
+    if frontend_dist.is_dir() and (frontend_dist / "index.html").is_file():
+        assets_dir = frontend_dist / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+        @app.get("/", include_in_schema=False)
+        def serve_spa_root():
+            return FileResponse(frontend_dist / "index.html")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa_fallback(full_path: str):
+            if full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="API endpoint not found.")
+            candidate = (frontend_dist / full_path).resolve()
+            if candidate.is_file() and frontend_dist in candidate.parents:
+                return FileResponse(candidate)
+            return FileResponse(frontend_dist / "index.html")
 
     return app
 

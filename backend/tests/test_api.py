@@ -357,3 +357,28 @@ def test_reminder_30_day_auto_email_both_portals(tmp_path):
                 assert rem_resp.json()["alerts_dispatched"] == 2
 
     asyncio.run(_run())
+
+
+def test_spa_serving_when_dist_exists(tmp_path):
+    """Verifies FastAPI serves the built React SPA at '/' without breaking '/api/*' routes."""
+    from pathlib import Path
+
+    dist_index = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist" / "index.html"
+    app = _make_test_app(tmp_path)
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            health = await client.get("/api/health")
+            assert health.status_code == 200
+            assert health.json()["status"] == "ok"
+
+            if dist_index.is_file():
+                root = await client.get("/")
+                assert root.status_code == 200
+                assert "MedTrack AI" in root.text
+
+            missing_api = await client.get("/api/does-not-exist")
+            assert missing_api.status_code == 404
+
+    asyncio.run(_run())

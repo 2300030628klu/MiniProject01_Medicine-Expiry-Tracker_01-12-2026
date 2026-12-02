@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: medtrack-ai
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: GMAIL_ADDRESS
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: EXPIRY_WARNING_DAYS
+        value: "60"
+      - key: REMINDER_ALERT_DAYS
+        value: "30"
+      - key: CRITICAL_ALERT_DAYS
+        value: "10"
+      - key: ALERT_CRON_HOUR
+        value: "8"
+      - key: ALERT_CRON_MINUTE
+        value: "0"
+      - key: ENABLE_SCHEDULER
+        value: "true"
