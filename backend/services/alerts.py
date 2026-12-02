@@ -5,6 +5,8 @@ import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
+import httpx
+
 from config import Settings
 from models import AlertResponse, ChannelDeliveryResult, MedicineRecord
 
@@ -141,6 +143,68 @@ def _build_alert_copy(record: MedicineRecord) -> tuple[str, str, str]:
     return subject, plain_text, html_body
 
 
+def _send_brevo_http_email(
+    record: MedicineRecord,
+    recipient: str,
+    settings: Settings,
+) -> ChannelDeliveryResult:
+    """Sends alert email via Brevo HTTPS API (port 443), bypassing cloud SMTP port blocks."""
+    subject, plain_text, html_body = _build_alert_copy(record)
+    sender_email = settings.effective_brevo_sender
+    payload = {
+        "sender": {"name": "MedTrack AI", "email": sender_email},
+        "to": [{"email": recipient}],
+        "subject": subject,
+        "htmlContent": html_body,
+        "textContent": plain_text,
+    }
+    headers = {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "api-key": settings.brevo_api_key,
+    }
+
+    try:
+        resp = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            json=payload,
+            headers=headers,
+            timeout=15.0,
+        )
+        if 200 <= resp.status_code < 300:
+            logger.info("Sent Brevo HTTPS alert for record %s to %s", record.id, recipient)
+            return ChannelDeliveryResult(
+                channel="email",
+                status="sent",
+                recipient=recipient,
+                detail=f"Alert email delivered to {recipient} via Brevo HTTPS API.",
+            )
+
+        err_body = resp.text[:300]
+        logger.warning("Brevo API returned HTTP %s: %s", resp.status_code, err_body)
+        if resp.status_code == 401 and "ip" in err_body.lower():
+            detail = (
+                "Brevo blocked this server's IP address. In Brevo → Settings → Security → "
+                "Authorized IPs, disable IP blocking so Render can send emails."
+            )
+        else:
+            detail = f"Brevo API error (HTTP {resp.status_code}): {err_body}"
+        return ChannelDeliveryResult(
+            channel="email",
+            status="error",
+            recipient=recipient,
+            detail=detail,
+        )
+    except Exception as exc:
+        logger.exception("Brevo HTTPS email request failed for %s", record.id)
+        return ChannelDeliveryResult(
+            channel="email",
+            status="error",
+            recipient=recipient,
+            detail=f"Brevo HTTPS error: {exc}",
+        )
+
+
 def _send_gmail_email(record: MedicineRecord, settings: Settings) -> ChannelDeliveryResult:
     recipient = record.contact_email.strip()
     if not recipient:
@@ -151,12 +215,19 @@ def _send_gmail_email(record: MedicineRecord, settings: Settings) -> ChannelDeli
             detail="No contact_email saved on this record.",
         )
 
+    # Prefer Brevo HTTPS API (port 443) whenever configured (works on Render Free Tier & locally)
+    if settings.has_brevo:
+        return _send_brevo_http_email(record, recipient, settings)
+
     if not settings.has_gmail:
         return ChannelDeliveryResult(
             channel="email",
             status="skipped",
             recipient=recipient,
-            detail="Gmail SMTP credentials (GMAIL_ADDRESS / GMAIL_APP_PASSWORD) are not configured in backend/.env.",
+            detail=(
+                "Email provider not configured. Set BREVO_API_KEY (recommended for Render) or "
+                "GMAIL_ADDRESS + GMAIL_APP_PASSWORD (for localhost)."
+            ),
         )
 
     app_password = settings.gmail_app_password.replace(" ", "")

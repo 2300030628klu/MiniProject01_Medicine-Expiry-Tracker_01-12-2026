@@ -382,3 +382,60 @@ def test_spa_serving_when_dist_exists(tmp_path):
             assert missing_api.status_code == 404
 
     asyncio.run(_run())
+
+
+def test_brevo_http_email_dispatch():
+    """Verifies Brevo HTTPS API (port 443) is used when BREVO_API_KEY is configured."""
+    from models import MedicineRecord
+    from services.alerts import dispatch_medicine_alert
+
+    settings = Settings(
+        brevo_api_key="xkeysib-test-token",
+        brevo_sender_email="sender@example.com",
+        gmail_address="",
+        gmail_app_password="",
+        twilio_account_sid="",
+        twilio_auth_token="",
+        twilio_whatsapp_from="",
+        twilio_sms_from="",
+        enable_scheduler=False,
+    )
+    record = MedicineRecord(
+        id="rec-brevo-1",
+        role="patient",
+        tablet_name="Ibuprofen 400mg",
+        batch_number="IBU-400",
+        qr_or_serial_text="",
+        expiry_date="2026-12-20",
+        contact_email="patient@example.com",
+        contact_phone="",
+        created_at="2026-12-01T00:00:00Z",
+        status="EXPIRING_SOON",
+        days_remaining=18,
+        status_message="Expiring in 18 days",
+        requires_alert=True,
+        is_reminder=True,
+        is_critical=False,
+    )
+
+    class _FakeResponse:
+        status_code = 201
+        text = '{"messageId":"<brevo-123>"}'
+
+    captured = {}
+
+    def _fake_post(url, json, headers, timeout):
+        captured["url"] = url
+        captured["json"] = json
+        captured["headers"] = headers
+        return _FakeResponse()
+
+    with patch("services.alerts.httpx.post", side_effect=_fake_post):
+        result = dispatch_medicine_alert(record, settings)
+
+    assert result.any_sent is True
+    assert captured["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert captured["headers"]["api-key"] == "xkeysib-test-token"
+    assert captured["json"]["sender"]["email"] == "sender@example.com"
+    assert captured["json"]["to"] == [{"email": "patient@example.com"}]
+    assert "30-DAY EXPIRY REMINDER" in captured["json"]["subject"]

@@ -55,6 +55,10 @@ class Settings:
     smtp_host: str = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
     smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
 
+    # Brevo HTTPS Email API (port 443 — works on Render Free Tier where SMTP ports are blocked)
+    brevo_api_key: str = os.getenv("BREVO_API_KEY", "").strip()
+    brevo_sender_email: str = os.getenv("BREVO_SENDER_EMAIL", "").strip()
+
     # Twilio WhatsApp & SMS Alert Configuration
     twilio_account_sid: str = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
     twilio_auth_token: str = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
@@ -94,6 +98,18 @@ class Settings:
         return _is_configured(self.gmail_address) and _is_configured(self.gmail_app_password)
 
     @property
+    def effective_brevo_sender(self) -> str:
+        if _is_configured(self.brevo_sender_email):
+            return self.brevo_sender_email
+        if _is_configured(self.gmail_address):
+            return self.gmail_address
+        return ""
+
+    @property
+    def has_brevo(self) -> bool:
+        return _is_configured(self.brevo_api_key) and bool(self.effective_brevo_sender)
+
+    @property
     def has_twilio(self) -> bool:
         return (
             _is_configured(self.twilio_account_sid)
@@ -116,6 +132,8 @@ def get_settings() -> Settings:
         gmail_app_password=os.getenv("GMAIL_APP_PASSWORD", "").strip(),
         smtp_host=os.getenv("SMTP_HOST", "smtp.gmail.com").strip(),
         smtp_port=int(os.getenv("SMTP_PORT", "587")),
+        brevo_api_key=os.getenv("BREVO_API_KEY", "").strip(),
+        brevo_sender_email=os.getenv("BREVO_SENDER_EMAIL", "").strip(),
         twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", "").strip(),
         twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", "").strip(),
         twilio_whatsapp_from=os.getenv("TWILIO_WHATSAPP_FROM", "").strip(),

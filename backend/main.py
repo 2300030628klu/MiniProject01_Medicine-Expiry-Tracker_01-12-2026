@@ -79,6 +79,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/api/health")
     def health_check():
+        live_settings = custom_settings or get_settings()
         next_run = None
         if scheduler is not None:
             job = scheduler.get_job("medtrack_daily_expiry_alerts")
@@ -90,15 +91,16 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
             "service": "MedTrack AI API",
             "database_mode": repo.mode,
             "integrations": {
-                "gemini_vision": settings.has_gemini,
-                "supabase_postgres": settings.has_supabase,
-                "gmail_smtp": settings.has_gmail,
-                "twilio_messaging": settings.has_twilio,
+                "gemini_vision": live_settings.has_gemini,
+                "supabase_postgres": live_settings.has_supabase,
+                "brevo_http_email": live_settings.has_brevo,
+                "gmail_smtp": live_settings.has_gmail,
+                "twilio_messaging": live_settings.has_twilio,
             },
-            "expiry_warning_days": settings.expiry_warning_days,
+            "expiry_warning_days": live_settings.expiry_warning_days,
             "scheduler": {
                 "enabled": scheduler is not None,
-                "schedule": f"{settings.alert_cron_hour:02d}:{settings.alert_cron_minute:02d} daily",
+                "schedule": f"{live_settings.alert_cron_hour:02d}:{live_settings.alert_cron_minute:02d} daily",
                 "next_run_time": next_run,
             },
         }
