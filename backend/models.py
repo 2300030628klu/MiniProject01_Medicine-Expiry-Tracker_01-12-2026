@@ -96,3 +96,82 @@ class AlertsSummaryResponse(BaseModel):
     safe_count: int
     urgent_count: int
     urgent_records: list[MedicineRecord]
+
+
+# ============================================================================
+# AI Clinical & Pharmacy Assistant Models
+# ============================================================================
+
+class PatientSafetyRequest(BaseModel):
+    patient_age: int = Field(..., ge=0, le=120, description="Patient age in years")
+    patient_name: str = Field(default="", max_length=100)
+
+
+class DrugInteractionItem(BaseModel):
+    medicine_a: str
+    medicine_b: str
+    severity: Literal["HIGH", "MODERATE", "LOW"] = "MODERATE"
+    explanation: str
+    recommendation: str
+
+
+class AgeDosageItem(BaseModel):
+    tablet_name: str
+    expiry_status: str = "SAFE"
+    age_suitability: Literal["SUITABLE", "CAUTION", "AVOID"] = "CAUTION"
+    typical_dose_guidance: str
+    timing_and_food: str
+    max_daily_note: str
+    special_warning: str = ""
+
+
+class PatientSafetyResponse(BaseModel):
+    patient_age: int
+    age_group: str
+    medicines_analyzed: int
+    overall_risk: Literal["LOW", "MODERATE", "HIGH"] = "LOW"
+    summary: str
+    interactions: list[DrugInteractionItem] = Field(default_factory=list)
+    duplicate_ingredients: list[str] = Field(default_factory=list)
+    age_dosage_guide: list[AgeDosageItem] = Field(default_factory=list)
+    disclaimer: str = (
+        "AI-generated educational guidance only. Always confirm exact dosages and drug interactions "
+        "with a licensed doctor or pharmacist before taking any medicine."
+    )
+
+
+class FefoActionItem(BaseModel):
+    tablet_name: str
+    batch_number: str = ""
+    expiry_date: str = ""
+    days_remaining: int = 0
+    priority: Literal["IMMEDIATE_QUARANTINE", "SUPPLIER_RETURN", "CLEARANCE_DISCOUNT", "MONITOR"] = "MONITOR"
+    suggested_action: str
+    suggested_discount: str = ""
+
+
+class SupplierReturnEmailDraft(BaseModel):
+    subject: str
+    body: str
+
+
+class ShopkeeperFefoPlanResponse(BaseModel):
+    batches_analyzed: int
+    expired_batches: int
+    critical_10d_batches: int
+    reminder_30d_batches: int
+    executive_summary: str
+    action_items: list[FefoActionItem] = Field(default_factory=list)
+    supplier_return_email: SupplierReturnEmailDraft
+
+
+class SendSupplierEmailRequest(BaseModel):
+    supplier_email: str = Field(..., min_length=5, max_length=200)
+    subject: str = Field(..., min_length=3, max_length=240)
+    body: str = Field(..., min_length=10, max_length=10000)
+
+
+class SendSupplierEmailResponse(BaseModel):
+    sent: bool
+    recipient: str
+    detail: str

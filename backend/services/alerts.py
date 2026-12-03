@@ -440,6 +440,80 @@ def _send_twilio_messages(record: MedicineRecord, settings: Settings) -> list[Ch
     return results
 
 
+def send_custom_email(
+    recipient: str,
+    subject: str,
+    plain_body: str,
+    settings: Settings,
+) -> tuple[bool, str]:
+    """Sends a custom plain/HTML email (e.g., AI-drafted Supplier Return Email) via Brevo HTTPS or Gmail SMTP."""
+    to_addr = recipient.strip()
+    if not to_addr:
+        return False, "Recipient email address is required."
+
+    escaped_html = (
+        plain_body.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\n", "<br/>")
+    )
+    html_body = (
+        '<div style="font-family: Segoe UI, Arial, sans-serif; max-width: 620px; '
+        'color: #0f172a; line-height: 1.6; padding: 20px; border: 1px solid #e2e8f0; border-radius: 10px;">'
+        f"{escaped_html}"
+        '<hr style="margin-top: 24px; border: none; border-top: 1px solid #e2e8f0;"/>'
+        '<div style="font-size: 12px; color: #64748b;">Sent via MedTrack AI Pharmacy FEFO Portal</div>'
+        "</div>"
+    )
+
+    if settings.has_brevo:
+        payload = {
+            "sender": {"name": "MedTrack AI Pharmacy", "email": settings.effective_brevo_sender},
+            "to": [{"email": to_addr}],
+            "subject": subject,
+            "htmlContent": html_body,
+            "textContent": plain_body,
+        }
+        headers = {
+            "accept": "application/json",
+            "content-type": "application/json",
+            "api-key": settings.brevo_api_key,
+        }
+        try:
+            resp = httpx.post(
+                "https://api.brevo.com/v3/smtp/email",
+                json=payload,
+                headers=headers,
+                timeout=15.0,
+            )
+            if 200 <= resp.status_code < 300:
+                return True, f"Supplier return email sent to {to_addr} via Brevo HTTPS!"
+            return False, f"Brevo API error (HTTP {resp.status_code}): {resp.text[:240]}"
+        except Exception as exc:
+            return False, f"Brevo HTTPS error: {exc}"
+
+    if not settings.has_gmail:
+        return False, "No email provider configured (set BREVO_API_KEY or GMAIL_ADDRESS/GMAIL_APP_PASSWORD)."
+
+    app_password = settings.gmail_app_password.replace(" ", "")
+    msg = MIMEMultipart("alternative")
+    msg["From"] = f"MedTrack AI Pharmacy <{settings.gmail_address}>"
+    msg["To"] = to_addr
+    msg["Subject"] = subject
+    msg.attach(MIMEText(plain_body, "plain", "utf-8"))
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as server:
+            server.ehlo()
+            server.starttls(context=ssl.create_default_context())
+            server.ehlo()
+            server.login(settings.gmail_address, app_password)
+            server.send_message(msg)
+        return True, f"Supplier return email sent to {to_addr} via Gmail SMTP!"
+    except Exception as exc:
+        return False, f"Gmail SMTP error: {exc}"
+
+
 def dispatch_medicine_alert(record: MedicineRecord, settings: Settings) -> AlertResponse:
     """Sends Gmail SMTP email (and Twilio WhatsApp/SMS if a phone number is provided)."""
     email_result = _send_gmail_email(record, settings)

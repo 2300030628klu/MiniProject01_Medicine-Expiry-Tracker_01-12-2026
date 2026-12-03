@@ -1540,3 +1540,715 @@ body,
     flex-direction: column;
   }
 }
+
+
+/* ============================================================================
+   HOME OVERVIEW DASHBOARD & SAVED PROFILE
+   ============================================================================ */
+
+.hero-card {
+  background: linear-gradient(135deg, #0f172a 0%, #134e4a 60%, #0f766e 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 2rem 2.25rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(240px, 0.7fr);
+  gap: 1.75rem;
+  align-items: center;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+}
+
+.hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.32rem 0.78rem;
+  border-radius: 999px;
+  background: rgba(45, 212, 191, 0.18);
+  border: 1px solid rgba(94, 234, 212, 0.35);
+  color: #99f6e4;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  margin-bottom: 0.75rem;
+}
+
+.hero-copy h1 {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
+  color: #ffffff;
+}
+
+.hero-copy p {
+  margin: 0.75rem 0 1.35rem;
+  font-size: 0.96rem;
+  line-height: 1.58;
+  color: #cbd5e1;
+  max-width: 600px;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.hero-actions .btn-ghost {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.hero-actions .btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.hero-score-box {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  padding: 1.35rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  backdrop-filter: blur(8px);
+}
+
+.score-ring {
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  border: 6px solid #2dd4bf;
+  background: rgba(15, 23, 42, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.score-number {
+  font-size: 1.8rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.score-caption {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #99f6e4;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 0.25rem;
+}
+
+.hero-mini-stats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  text-align: center;
+  gap: 0.4rem;
+}
+
+.hero-mini-stats strong {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.hero-mini-stats span {
+  font-size: 0.7rem;
+  color: #cbd5e1;
+}
+
+.text-danger {
+  color: #fca5a5;
+}
+
+.text-warn {
+  color: #fcd34d;
+}
+
+.overview-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.portal-feature-card {
+  padding: 1.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.portal-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.portal-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+}
+
+.shop-icon {
+  background: #eff6ff;
+  color: var(--shopkeeper-indigo);
+}
+
+.patient-icon {
+  background: var(--brand-teal-soft);
+  color: var(--brand-teal);
+}
+
+.portal-count-badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  color: var(--ink-secondary);
+}
+
+.portal-feature-card h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.portal-feature-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+  flex: 1;
+}
+
+.profile-form-body {
+  padding: 1rem 1.35rem 1.35rem;
+}
+
+.profile-hint {
+  margin: 0 0 0.85rem;
+  font-size: 0.83rem;
+  color: var(--ink-muted);
+}
+
+.compact-grid {
+  padding: 0 !important;
+}
+
+.profile-save-row {
+  margin-top: 1rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.watchlist-body {
+  padding: 0.85rem 1.25rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.watchlist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.78rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+}
+
+.watchlist-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.watchlist-top-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.watchlist-top-line strong {
+  font-size: 0.9rem;
+}
+
+.watchlist-sub-line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+/* ============================================================================
+   AI CLINICAL & PHARMACY ASSISTANT PANELS
+   ============================================================================ */
+
+.header-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.btn-ai {
+  background: linear-gradient(135deg, #0f766e 0%, #4f46e5 100%);
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.22);
+}
+
+.btn-ai:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.ai-panel {
+  border-color: #c7d2fe;
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.08);
+}
+
+.ai-panel-header {
+  background: linear-gradient(90deg, #f0fdfa 0%, #eef2ff 100%);
+}
+
+.ai-panel-body {
+  padding: 1.25rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.ai-summary-box {
+  padding: 0.95rem 1.1rem;
+  border-radius: 10px;
+  background: #f8fafc;
+  border-left: 4px solid #4f46e5;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+/* Shopkeeper AI Action Plan */
+.ai-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.9rem;
+}
+
+.ai-action-card {
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  padding: 0.95rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.ai-action-card h4 {
+  margin: 0;
+  font-size: 0.94rem;
+}
+
+.ai-action-card p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.ai-action-meta {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.ai-action-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.prio-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+}
+
+.prio-pill-immediate_quarantine {
+  background: var(--expired-bg);
+  color: var(--expired-text);
+  border: 1px solid var(--expired-border);
+}
+
+.prio-pill-supplier_return {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fed7aa;
+}
+
+.prio-pill-clearance_discount {
+  background: var(--soon-bg);
+  color: var(--soon-text);
+  border: 1px solid var(--soon-border);
+}
+
+.prio-pill-monitor {
+  background: var(--safe-bg);
+  color: var(--safe-text);
+  border: 1px solid var(--safe-border);
+}
+
+.discount-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #4f46e5;
+}
+
+.supplier-email-box {
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  padding: 1.1rem;
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.supplier-email-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.supplier-email-header h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.ai-textarea {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 0.75rem;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--ink-primary);
+  background: #ffffff;
+  resize: vertical;
+}
+
+.ai-textarea:focus {
+  outline: none;
+  border-color: var(--brand-teal);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.supplier-send-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Patient Box AI Safety & Age Dosage Checker */
+.age-checker-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.age-input-group {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  font-size: 0.88rem;
+}
+
+.age-number-input {
+  width: 78px;
+  padding: 0.48rem 0.65rem;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.age-number-input:focus {
+  outline: none;
+  border-color: var(--brand-teal);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.age-presets {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.safety-report-results {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border-light);
+}
+
+.safety-report-results .safety-banner {
+  margin: 0;
+}
+
+.banner-risk-low {
+  background: var(--safe-bg);
+  border-color: var(--safe-border);
+  color: var(--safe-text);
+}
+
+.banner-risk-moderate {
+  background: var(--soon-bg);
+  border-color: var(--soon-border);
+  color: var(--soon-text);
+}
+
+.banner-risk-high {
+  background: var(--expired-bg);
+  border-color: var(--expired-border);
+  color: var(--expired-text);
+}
+
+.ai-sub-section h3 {
+  margin: 0 0 0.65rem;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.interaction-clear {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.78rem 1rem;
+  border-radius: 10px;
+  background: var(--safe-bg);
+  border: 1px solid var(--safe-border);
+  color: var(--safe-text);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.interaction-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.interaction-card {
+  border-radius: 12px;
+  padding: 0.95rem 1.05rem;
+  border: 1px solid var(--border-light);
+  background: #ffffff;
+}
+
+.interaction-card.sev-high {
+  border-left: 4px solid var(--expired-solid);
+  background: #fef2f2;
+}
+
+.interaction-card.sev-moderate {
+  border-left: 4px solid #d97706;
+  background: #fffbeb;
+}
+
+.interaction-card.sev-low {
+  border-left: 4px solid #0284c7;
+  background: #f0f9ff;
+}
+
+.interaction-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.45rem;
+}
+
+.sev-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+}
+
+.sev-pill-high {
+  background: var(--expired-solid);
+  color: #ffffff;
+}
+
+.sev-pill-moderate {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.sev-pill-low {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.interaction-exp,
+.interaction-rec {
+  margin: 0.3rem 0 0;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: var(--ink-primary);
+}
+
+.dosage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 0.95rem;
+}
+
+.dosage-card {
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  padding: 1rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.dosage-card.suit-avoid {
+  border-top: 4px solid var(--expired-solid);
+  background: #fffafa;
+}
+
+.dosage-card.suit-caution {
+  border-top: 4px solid #d97706;
+}
+
+.dosage-card.suit-suitable {
+  border-top: 4px solid #059669;
+}
+
+.dosage-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dosage-top h4 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 800;
+}
+
+.suit-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.suit-pill-suitable {
+  background: var(--safe-bg);
+  color: var(--safe-text);
+  border: 1px solid var(--safe-border);
+}
+
+.suit-pill-caution {
+  background: var(--soon-bg);
+  color: var(--soon-text);
+  border: 1px solid var(--soon-border);
+}
+
+.suit-pill-avoid {
+  background: var(--expired-bg);
+  color: var(--expired-text);
+  border: 1px solid var(--expired-border);
+}
+
+.dosage-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.dosage-label {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.dosage-rows p {
+  margin: 0.12rem 0 0;
+  font-size: 0.83rem;
+  line-height: 1.42;
+  color: var(--ink-primary);
+}
+
+.dosage-warning {
+  margin-top: 0.25rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  background: var(--expired-bg);
+  color: var(--expired-text);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.clinical-disclaimer {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+@media (max-width: 900px) {
+  .hero-card,
+  .overview-two-col {
+    grid-template-columns: 1fr;
+  }
+}

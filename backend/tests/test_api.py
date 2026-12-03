@@ -439,3 +439,109 @@ def test_brevo_http_email_dispatch():
     assert captured["json"]["sender"]["email"] == "sender@example.com"
     assert captured["json"]["to"] == [{"email": "patient@example.com"}]
     assert "30-DAY EXPIRY REMINDER" in captured["json"]["subject"]
+
+
+def test_ai_patient_safety_and_shopkeeper_fefo_endpoints(tmp_path):
+    """Verifies AI Drug-Interaction + Age Dosage Checker, Shopkeeper AI FEFO Plan, and Supplier Email endpoints."""
+    app = _make_test_app(tmp_path)
+    soon_date = (date.today() + timedelta(days=8)).isoformat()
+
+    fake_patient_ai = {
+        "overall_risk": "MODERATE",
+        "summary": "Check pediatric ibuprofen dosing carefully for an 8-year-old child.",
+        "interactions": [
+            {
+                "medicine_a": "Ibuprofen 400mg",
+                "medicine_b": "Aspirin 75mg",
+                "severity": "HIGH",
+                "explanation": "Combined NSAIDs increase gastrointestinal bleeding risk.",
+                "recommendation": "Avoid combining without physician approval.",
+            }
+        ],
+        "duplicate_ingredients": [],
+        "age_dosage_guide": [
+            {
+                "tablet_name": "Ibuprofen 400mg",
+                "expiry_status": "EXPIRING_SOON",
+                "age_suitability": "CAUTION",
+                "typical_dose_guidance": "Adult 400mg tablet is too high for age 8; use pediatric weight-based suspension.",
+                "timing_and_food": "Take after food",
+                "max_daily_note": "Consult pediatrician for child weight-based daily max.",
+                "special_warning": "Do not split high-strength adult tablets without doctor guidance.",
+            }
+        ],
+    }
+
+    fake_shop_ai = {
+        "executive_summary": "1 batch expires within 10 days; initiate immediate distributor return.",
+        "action_items": [
+            {
+                "tablet_name": "Cetirizine 10mg",
+                "batch_number": "CTZ-10",
+                "expiry_date": soon_date,
+                "days_remaining": 8,
+                "priority": "SUPPLIER_RETURN",
+                "suggested_action": "Initiate credit-note return or 25% clearance immediately.",
+                "suggested_discount": "25% clearance / Return",
+            }
+        ],
+        "supplier_return_email": {
+            "subject": "Urgent Near-Expiry Batch Return Request — MedTrack Pharmacy",
+            "body": "Dear Distributor,\nPlease arrange pickup for Cetirizine 10mg (Batch CTZ-10).",
+        },
+    }
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            await client.post(
+                "/api/records",
+                json={
+                    "role": "patient",
+                    "tablet_name": "Ibuprofen 400mg",
+                    "batch_number": "IBU-1",
+                    "expiry_date": soon_date,
+                    "auto_alert": False,
+                },
+            )
+            await client.post(
+                "/api/records",
+                json={
+                    "role": "shopkeeper",
+                    "tablet_name": "Cetirizine 10mg",
+                    "batch_number": "CTZ-10",
+                    "expiry_date": soon_date,
+                    "auto_alert": False,
+                },
+            )
+
+            with patch("services.ai_assistant._call_gemini_json", return_value=fake_patient_ai):
+                p_resp = await client.post("/api/ai/patient-safety", json={"patient_age": 8})
+                assert p_resp.status_code == 200
+                p_body = p_resp.json()
+                assert p_body["patient_age"] == 8
+                assert "Child" in p_body["age_group"]
+                assert len(p_body["interactions"]) == 1
+                assert p_body["age_dosage_guide"][0]["age_suitability"] == "CAUTION"
+
+            with patch("services.ai_assistant._call_gemini_json", return_value=fake_shop_ai):
+                s_resp = await client.post("/api/ai/shopkeeper-fefo-plan?pharmacy_name=MedTrack%20Pharmacy")
+                assert s_resp.status_code == 200
+                s_body = s_resp.json()
+                assert s_body["batches_analyzed"] == 1
+                assert s_body["action_items"][0]["priority"] == "SUPPLIER_RETURN"
+                assert "CTZ-10" in s_body["supplier_return_email"]["body"]
+
+            with patch("main.send_custom_email", return_value=(True, "Sent to distributor@test.com")):
+                mail_resp = await client.post(
+                    "/api/ai/send-supplier-email",
+                    json={
+                        "supplier_email": "distributor@test.com",
+                        "subject": "Return Request",
+                        "body": "Please process return for Batch CTZ-10.",
+                    },
+                )
+                assert mail_resp.status_code == 200
+                assert mail_resp.json()["sent"] is True
+
+    asyncio.run(_run())

@@ -16,10 +16,19 @@ from models import (
     ExpiryStatusType,
     MedicineCreate,
     MedicineRecord,
+    PatientSafetyRequest,
+    PatientSafetyResponse,
     RoleType,
     ScanResponse,
+    SendSupplierEmailRequest,
+    SendSupplierEmailResponse,
+    ShopkeeperFefoPlanResponse,
 )
-from services.alerts import dispatch_medicine_alert
+from services.ai_assistant import (
+    analyze_patient_safety_and_dosage,
+    generate_shopkeeper_fefo_plan,
+)
+from services.alerts import dispatch_medicine_alert, send_custom_email
 from services.database import MedicineRepository
 from services.gemini_vision import scan_medicine_image
 from services.scheduler import (
@@ -204,6 +213,44 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         """Sends automated reminder emails for all medicines expiring within <=30 days across Shopkeeper & Patient Box."""
         live_settings = custom_settings or get_settings()
         return run_reminder_expiry_check(repo, live_settings, deduplicate_today=False)
+
+    @app.post("/api/ai/patient-safety", response_model=PatientSafetyResponse)
+    def ai_patient_safety_check(payload: PatientSafetyRequest):
+        """Runs Gemini AI drug-interaction check and age-appropriate dosage guidance across all Patient Box medicines."""
+        live_settings = custom_settings or get_settings()
+        patient_records = repo.list_records(role="patient")
+        return analyze_patient_safety_and_dosage(
+            records=patient_records,
+            patient_age=payload.patient_age,
+            settings=live_settings,
+        )
+
+    @app.post("/api/ai/shopkeeper-fefo-plan", response_model=ShopkeeperFefoPlanResponse)
+    def ai_shopkeeper_fefo_plan(pharmacy_name: str = Query(default="MedTrack Pharmacy", max_length=120)):
+        """Generates a Gemini AI FEFO clearance/return action plan and auto-drafted supplier return email."""
+        live_settings = custom_settings or get_settings()
+        shop_records = repo.list_records(role="shopkeeper")
+        return generate_shopkeeper_fefo_plan(
+            records=shop_records,
+            pharmacy_name=pharmacy_name,
+            settings=live_settings,
+        )
+
+    @app.post("/api/ai/send-supplier-email", response_model=SendSupplierEmailResponse)
+    def ai_send_supplier_email(payload: SendSupplierEmailRequest):
+        """Sends the AI-drafted supplier return email via Brevo HTTPS or Gmail SMTP."""
+        live_settings = custom_settings or get_settings()
+        sent, detail = send_custom_email(
+            recipient=payload.supplier_email,
+            subject=payload.subject,
+            plain_body=payload.body,
+            settings=live_settings,
+        )
+        return SendSupplierEmailResponse(
+            sent=sent,
+            recipient=payload.supplier_email,
+            detail=detail,
+        )
 
     # Serve built React SPA (frontend/dist) in production so UI + API share one HTTPS origin
     frontend_dist = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
