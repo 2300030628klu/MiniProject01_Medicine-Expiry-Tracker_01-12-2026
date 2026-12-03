@@ -287,11 +287,19 @@ def _send_gmail_email(record: MedicineRecord, settings: Settings) -> ChannelDeli
         )
     except Exception as exc:
         logger.exception("Gmail SMTP send failed for %s", record.id)
+        err_str = str(exc)
+        if "101" in err_str or "unreachable" in err_str.lower():
+            detail = (
+                "Cloud host blocked Gmail SMTP port 587 ([Errno 101] Network is unreachable). "
+                "Add BREVO_API_KEY in Render → medtrack-ai → Environment and redeploy to send emails over HTTPS."
+            )
+        else:
+            detail = f"Gmail SMTP error: {exc}"
         return ChannelDeliveryResult(
             channel="email",
             status="error",
             recipient=recipient,
-            detail=f"Gmail SMTP error: {exc}",
+            detail=detail,
         )
 
 
