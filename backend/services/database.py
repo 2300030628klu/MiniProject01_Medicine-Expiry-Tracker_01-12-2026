@@ -107,8 +107,16 @@ class MedicineRepository:
             detail=f"Supabase {action} error: {err_text}",
         ) from exc
 
-    def list_records(self, role: Optional[RoleType] = None) -> list[MedicineRecord]:
-        """Returns medicine records sorted by earliest expiry date (FEFO)."""
+    def list_records(
+        self,
+        role: Optional[RoleType] = None,
+        contact_email: Optional[str] = None,
+    ) -> list[MedicineRecord]:
+        """Returns medicine records sorted by earliest expiry date (FEFO), optionally isolated by role & email."""
+        cleaned_email = (contact_email or "").strip()
+        if cleaned_email.upper() == "ALL":
+            cleaned_email = ""
+
         if self.mode == "supabase":
             try:
                 query = (
@@ -119,6 +127,8 @@ class MedicineRepository:
                 )
                 if role:
                     query = query.eq("role", role)
+                if cleaned_email:
+                    query = query.ilike("contact_email", cleaned_email)
                 response = query.execute()
                 rows = response.data or []
                 return [self._enrich_row(r) for r in rows]
@@ -127,15 +137,19 @@ class MedicineRepository:
 
         with sqlite3.connect(self._sqlite_path) as conn:
             conn.row_factory = sqlite3.Row
+            clauses: list[str] = []
+            params: list[str] = []
             if role:
-                cursor = conn.execute(
-                    "SELECT * FROM medicines WHERE role = ? ORDER BY expiry_date ASC, created_at ASC",
-                    (role,),
-                )
-            else:
-                cursor = conn.execute(
-                    "SELECT * FROM medicines ORDER BY expiry_date ASC, created_at ASC"
-                )
+                clauses.append("role = ?")
+                params.append(role)
+            if cleaned_email:
+                clauses.append("LOWER(TRIM(contact_email)) = LOWER(?)")
+                params.append(cleaned_email)
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            cursor = conn.execute(
+                f"SELECT * FROM medicines {where_sql} ORDER BY expiry_date ASC, created_at ASC",
+                tuple(params),
+            )
             rows = [dict(r) for r in cursor.fetchall()]
         return [self._enrich_row(r) for r in rows]
 

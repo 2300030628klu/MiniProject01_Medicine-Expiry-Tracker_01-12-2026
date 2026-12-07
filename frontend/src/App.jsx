@@ -46,23 +46,32 @@ const PROFILE_STORAGE_KEY = 'medtrack_ai_user_profile_v1';
 
 function loadSavedProfile() {
   try {
-    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (!raw) {
-      return { userName: '', pharmacyName: 'MedTrack Pharmacy', defaultEmail: '', patientAge: 30 };
-    }
-    const parsed = JSON.parse(raw);
-    return {
-      userName: String(parsed.userName || ''),
-      pharmacyName: String(parsed.pharmacyName || 'MedTrack Pharmacy'),
-      defaultEmail: String(parsed.defaultEmail || ''),
-      patientAge: Number.isFinite(Number(parsed.patientAge)) ? Number(parsed.patientAge) : 30,
-    };
+    window.localStorage.removeItem(PROFILE_STORAGE_KEY);
   } catch {
-    return { userName: '', pharmacyName: 'MedTrack Pharmacy', defaultEmail: '', patientAge: 30 };
+    // Ignore storage errors
   }
+  return { userName: '', pharmacyName: 'MedTrack Pharmacy', defaultEmail: '', patientAge: 30 };
 }
 
-function downloadFefoCsv(records) {
+function getSupabaseAuthEmail() {
+  try {
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith('sb-') && key.endsWith('-auth-token')) {
+        const parsed = JSON.parse(window.localStorage.getItem(key) || '{}');
+        const email = parsed?.user?.email || parsed?.currentSession?.user?.email;
+        if (typeof email === 'string' && email.trim()) {
+          return email.trim().toLowerCase();
+        }
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return '';
+}
+
+function downloadFefoCsv(records, shopkeeperEmail = 'ALL') {
   const headers = [
     'FEFO_Rank',
     'Status',
@@ -71,7 +80,7 @@ function downloadFefoCsv(records) {
     'Batch_Number',
     'QR_or_Serial_ID',
     'Expiry_Date',
-    'Alert_Email',
+    'Alert_Contact_Email',
     'Added_At',
   ];
   const escapeCsv = (val) => {
@@ -100,9 +109,14 @@ function downloadFefoCsv(records) {
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const today = new Date().toISOString().slice(0, 10);
+  const safeLabel =
+    !shopkeeperEmail || shopkeeperEmail === 'ALL'
+      ? 'All_Shopkeepers'
+      : shopkeeperEmail === '__UNASSIGNED__'
+      ? 'No_Email'
+      : shopkeeperEmail.replace(/[^a-zA-Z0-9._@-]/g, '_');
   a.href = url;
-  a.download = `medtrack-fefo-inventory-${today}.csv`;
+  a.download = `FEFO_Report_${safeLabel}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -257,313 +271,9 @@ function StatusBadge({ status, daysRemaining }) {
 }
 
 /* ==========================================================================
-   HOME DASHBOARD OVERVIEW + SAVED DEFAULT ALERT EMAIL
-   ========================================================================== */
-function HomeOverviewView({
-  records,
-  profile,
-  onSaveProfile,
-  onNavigate,
-  onSendAlert,
-  alertingId,
-}) {
-  const [draftProfile, setDraftProfile] = useState(profile);
-
-  useEffect(() => {
-    setDraftProfile(profile);
-  }, [profile]);
-
-  const metrics = useMemo(() => {
-    const total = records.length;
-    const expired = records.filter((r) => r.status === 'EXPIRED').length;
-    const critical10 = records.filter(
-      (r) => r.status === 'EXPIRING_SOON' && r.days_remaining <= CRITICAL_DAYS
-    ).length;
-    const reminder30 = records.filter(
-      (r) =>
-        r.status === 'EXPIRING_SOON' &&
-        r.days_remaining > CRITICAL_DAYS &&
-        r.days_remaining <= REMINDER_DAYS
-    ).length;
-    const safe = records.filter((r) => r.status === 'SAFE').length;
-    const shopCount = records.filter((r) => r.role === 'shopkeeper').length;
-    const patientCount = records.filter((r) => r.role === 'patient').length;
-    const safetyScore = total === 0 ? 100 : Math.round(((total - expired) / total) * 100);
-    const urgentPreview = records
-      .filter((r) => r.status === 'EXPIRED' || r.status === 'EXPIRING_SOON')
-      .slice(0, 4);
-    return {
-      total,
-      expired,
-      critical10,
-      reminder30,
-      safe,
-      shopCount,
-      patientCount,
-      safetyScore,
-      urgentPreview,
-    };
-  }, [records]);
-
-  const handleProfileSubmit = (e) => {
-    e.preventDefault();
-    onSaveProfile({
-      userName: draftProfile.userName.trim(),
-      pharmacyName: draftProfile.pharmacyName.trim() || 'MedTrack Pharmacy',
-      defaultEmail: draftProfile.defaultEmail.trim(),
-      patientAge: Math.max(0, Math.min(120, Number(draftProfile.patientAge) || 30)),
-    });
-  };
-
-  return (
-    <section className="view-section">
-      {/* Hero Banner */}
-      <div className="hero-card">
-        <div className="hero-copy">
-          <span className="hero-pill">
-            <Sparkles size={13} />
-            AI-Powered Healthcare Safety Platform
-          </span>
-          <h1>
-            {profile.userName
-              ? `Welcome back, ${profile.userName}`
-              : 'Smart Medicine Expiry & AI Safety Assistant'}
-          </h1>
-          <p>
-            Scan tablet strips in seconds with Gemini Vision, prevent pharmacy losses with FEFO AI
-            action plans, and protect your family with AI drug-interaction &amp; age-based dosage
-            checks.
-          </p>
-          <div className="hero-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-lg"
-              onClick={() => onNavigate('scanner')}
-            >
-              <Camera size={18} />
-              Scan Medicine Now
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-lg"
-              onClick={() => onNavigate('patient')}
-            >
-              <Stethoscope size={18} />
-              AI Drug &amp; Age Check
-            </button>
-          </div>
-        </div>
-
-        <div className="hero-score-box">
-          <div className="score-ring">
-            <span className="score-number">{metrics.safetyScore}%</span>
-            <span className="score-caption">Cabinet Safety</span>
-          </div>
-          <div className="hero-mini-stats">
-            <div>
-              <strong>{metrics.total}</strong>
-              <span>Tracked</span>
-            </div>
-            <div>
-              <strong className="text-danger">{metrics.expired}</strong>
-              <span>Expired</span>
-            </div>
-            <div>
-              <strong className="text-warn">{metrics.critical10 + metrics.reminder30}</strong>
-              <span>≤30d Due</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Role Portal Quick-Entry Cards */}
-      <div className="overview-two-col">
-        <div className="card portal-feature-card">
-          <div className="portal-card-top">
-            <div className="portal-icon shop-icon">
-              <Store size={22} />
-            </div>
-            <span className="portal-count-badge">{metrics.shopCount} Batches</span>
-          </div>
-          <h2>For Pharmacy Owners — Shopkeeper Portal</h2>
-          <p>
-            First-Expired, First-Out (FEFO) inventory table with an{' '}
-            <strong>AI FEFO Action Plan</strong>, auto-drafted{' '}
-            <strong>Supplier Return Emails</strong>, and one-click <strong>CSV Export</strong>.
-          </p>
-          <button
-            type="button"
-            className="btn btn-shopkeeper"
-            onClick={() => onNavigate('shopkeeper')}
-          >
-            Open Shopkeeper Portal
-            <ArrowRight size={16} />
-          </button>
-        </div>
-
-        <div className="card portal-feature-card">
-          <div className="portal-card-top">
-            <div className="portal-icon patient-icon">
-              <HeartPulse size={22} />
-            </div>
-            <span className="portal-count-badge">{metrics.patientCount} Medicines</span>
-          </div>
-          <h2>For Families — Patient Box</h2>
-          <p>
-            Home medicine cabinet with pre- and post-expiry warnings plus an{' '}
-            <strong>AI Drug-Interaction Checker</strong> and{' '}
-            <strong>Age-Based Dosage Guide</strong> tailored to age {profile.patientAge}.
-          </p>
-          <button
-            type="button"
-            className="btn btn-patient"
-            onClick={() => onNavigate('patient')}
-          >
-            Open Patient Box
-            <ArrowRight size={16} />
-          </button>
-        </div>
-      </div>
-
-      {/* Saved Profile / Default Alert Email + Urgent Watchlist */}
-      <div className="overview-two-col">
-        <form className="card profile-card" onSubmit={handleProfileSubmit}>
-          <div className="card-header">
-            <div className="card-title-group">
-              <User size={18} className="icon-teal" />
-              <h2>Saved Profile &amp; Default Alert Email</h2>
-            </div>
-            {profile.defaultEmail && <span className="confidence-chip">Auto-Fill Active</span>}
-          </div>
-          <div className="profile-form-body">
-            <p className="profile-hint">
-              Save your default alert email once — MedTrack AI will automatically pre-fill it every
-              time you scan a medicine!
-            </p>
-            <div className="form-grid compact-grid">
-              <label className="field">
-                <span>Your Name</span>
-                <div className="input-with-icon">
-                  <User size={15} />
-                  <input
-                    type="text"
-                    placeholder="e.g., Saniya"
-                    value={draftProfile.userName}
-                    onChange={(e) => setDraftProfile({ ...draftProfile, userName: e.target.value })}
-                  />
-                </div>
-              </label>
-
-              <label className="field">
-                <span>Default Patient Age (Years)</span>
-                <div className="input-with-icon">
-                  <Stethoscope size={15} />
-                  <input
-                    type="number"
-                    min="0"
-                    max="120"
-                    value={draftProfile.patientAge}
-                    onChange={(e) =>
-                      setDraftProfile({ ...draftProfile, patientAge: e.target.value })
-                    }
-                  />
-                </div>
-              </label>
-
-              <label className="field full-width">
-                <span>Default Alert Email (Auto-fills Scanner)</span>
-                <div className="input-with-icon">
-                  <Mail size={15} />
-                  <input
-                    type="email"
-                    placeholder="your_email@gmail.com"
-                    value={draftProfile.defaultEmail}
-                    onChange={(e) =>
-                      setDraftProfile({ ...draftProfile, defaultEmail: e.target.value })
-                    }
-                  />
-                </div>
-              </label>
-
-              <label className="field full-width">
-                <span>Pharmacy Name (Used in Supplier Return Emails)</span>
-                <div className="input-with-icon">
-                  <Store size={15} />
-                  <input
-                    type="text"
-                    placeholder="MedTrack Pharmacy"
-                    value={draftProfile.pharmacyName}
-                    onChange={(e) =>
-                      setDraftProfile({ ...draftProfile, pharmacyName: e.target.value })
-                    }
-                  />
-                </div>
-              </label>
-            </div>
-            <div className="profile-save-row">
-              <button type="submit" className="btn btn-primary">
-                <Save size={15} />
-                Save Default Profile
-              </button>
-            </div>
-          </div>
-        </form>
-
-        <div className="card watchlist-card">
-          <div className="card-header">
-            <div className="card-title-group">
-              <Bell size={18} className="icon-teal" />
-              <h2>Priority Expiry Watchlist</h2>
-            </div>
-            <span className="text-muted" style={{ fontSize: '0.78rem' }}>
-              Earliest First (FEFO)
-            </span>
-          </div>
-          <div className="watchlist-body">
-            {metrics.urgentPreview.length === 0 ? (
-              <div className="drawer-empty" style={{ padding: '2rem 1rem' }}>
-                <CheckCircle2 size={30} className="icon-safe" />
-                <h3>Everything Looks Safe!</h3>
-                <p>No expired or near-expiry medicines detected right now.</p>
-              </div>
-            ) : (
-              metrics.urgentPreview.map((rec) => (
-                <div key={rec.id} className="watchlist-row">
-                  <div className="watchlist-info">
-                    <div className="watchlist-top-line">
-                      <strong>{rec.tablet_name}</strong>
-                      <span className="portal-tag">
-                        {rec.role === 'shopkeeper' ? 'Shopkeeper' : 'Patient'}
-                      </span>
-                    </div>
-                    <div className="watchlist-sub-line">
-                      <StatusBadge status={rec.status} daysRemaining={rec.days_remaining} />
-                      <span className="mono">{formatDateReadable(rec.expiry_date)}</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-alert btn-xs"
-                    disabled={alertingId === rec.id}
-                    onClick={() => onSendAlert(rec)}
-                  >
-                    <Send size={12} />
-                    {alertingId === rec.id ? '...' : 'Alert'}
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ==========================================================================
    CHILD 1 — AI CAMERA SCANNER
    ========================================================================== */
-function CameraScannerView({ onRecordSaved, onNotify, healthInfo, defaultEmail }) {
+function CameraScannerView({ onRecordSaved, onNotify, healthInfo }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -585,15 +295,9 @@ function CameraScannerView({ onRecordSaved, onNotify, healthInfo, defaultEmail }
     batch_number: '',
     qr_or_serial_text: '',
     expiry_date: '',
-    contact_email: defaultEmail || '',
+    contact_email: '',
     contact_phone: '',
   });
-
-  useEffect(() => {
-    if (defaultEmail) {
-      setForm((prev) => (prev.contact_email ? prev : { ...prev, contact_email: defaultEmail }));
-    }
-  }, [defaultEmail]);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -809,14 +513,15 @@ function CameraScannerView({ onRecordSaved, onNotify, healthInfo, defaultEmail }
       }
       onRecordSaved(targetRole);
 
-      // Clear scanned medicine details while keeping contact email/phone convenient for batch scanning
-      setForm((prev) => ({
-        ...prev,
+      // Clear all form fields cleanly after saving (never persist a default email)
+      setForm({
         tablet_name: '',
         batch_number: '',
         qr_or_serial_text: '',
         expiry_date: '',
-      }));
+        contact_email: '',
+        contact_phone: '',
+      });
       setScanMeta(null);
     } catch (err) {
       onNotify('error', err.message || 'Could not save medicine record.');
@@ -1145,7 +850,8 @@ function CameraScannerView({ onRecordSaved, onNotify, healthInfo, defaultEmail }
                 <Mail size={15} />
                 <input
                   type="email"
-                  placeholder="your_email@gmail.com"
+                  autoComplete="off"
+                  placeholder="Enter alert email address"
                   value={form.contact_email}
                   onChange={(e) => setForm({ ...form, contact_email: e.target.value })}
                 />
@@ -1192,12 +898,16 @@ function ShopkeeperPortalView({
   onGoToScanner,
   onNotify,
   profile,
+  authUserEmail,
+  senderEmail,
 }) {
+  const defaultSupplierEmail = senderEmail || 'saniyashaik2619@gmail.com';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [selectedShopkeeper, setSelectedShopkeeper] = useState(authUserEmail || 'ALL');
   const [fefoPlan, setFefoPlan] = useState(null);
   const [loadingPlan, setLoadingPlan] = useState(false);
-  const [supplierEmail, setSupplierEmail] = useState('');
+  const [supplierEmail, setSupplierEmail] = useState(defaultSupplierEmail);
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
   const [sendingSupplier, setSendingSupplier] = useState(false);
@@ -1207,16 +917,55 @@ function ShopkeeperPortalView({
     [records]
   );
 
-  const stats = useMemo(() => {
-    const expired = shopRecords.filter((r) => r.status === 'EXPIRED').length;
-    const soon = shopRecords.filter((r) => r.status === 'EXPIRING_SOON').length;
-    const safe = shopRecords.filter((r) => r.status === 'SAFE').length;
-    return { total: shopRecords.length, expired, soon, safe };
+  const shopkeeperEmails = useMemo(() => {
+    const set = new Set();
+    let hasUnassigned = false;
+    shopRecords.forEach((r) => {
+      const email = (r.contact_email || '').trim().toLowerCase();
+      if (email) set.add(email);
+      else hasUnassigned = true;
+    });
+    return {
+      emails: Array.from(set).sort(),
+      hasUnassigned,
+    };
   }, [shopRecords]);
+
+  // Keep selectedShopkeeper valid if records change (or lock to authUserEmail if logged in via Supabase Auth)
+  useEffect(() => {
+    if (authUserEmail) {
+      setSelectedShopkeeper(authUserEmail);
+      return;
+    }
+    if (
+      selectedShopkeeper !== 'ALL' &&
+      selectedShopkeeper !== '__UNASSIGNED__' &&
+      !shopkeeperEmails.emails.includes(selectedShopkeeper)
+    ) {
+      setSelectedShopkeeper('ALL');
+    }
+  }, [authUserEmail, shopkeeperEmails, selectedShopkeeper]);
+
+  const scopedShopRecords = useMemo(() => {
+    if (selectedShopkeeper === 'ALL') return shopRecords;
+    if (selectedShopkeeper === '__UNASSIGNED__') {
+      return shopRecords.filter((r) => !(r.contact_email || '').trim());
+    }
+    return shopRecords.filter(
+      (r) => (r.contact_email || '').trim().toLowerCase() === selectedShopkeeper
+    );
+  }, [shopRecords, selectedShopkeeper]);
+
+  const stats = useMemo(() => {
+    const expired = scopedShopRecords.filter((r) => r.status === 'EXPIRED').length;
+    const soon = scopedShopRecords.filter((r) => r.status === 'EXPIRING_SOON').length;
+    const safe = scopedShopRecords.filter((r) => r.status === 'SAFE').length;
+    return { total: scopedShopRecords.length, expired, soon, safe };
+  }, [scopedShopRecords]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return shopRecords.filter((r) => {
+    return scopedShopRecords.filter((r) => {
       if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -1226,17 +975,35 @@ function ShopkeeperPortalView({
         (r.contact_email || '').toLowerCase().includes(q)
       );
     });
-  }, [shopRecords, search, statusFilter]);
+  }, [scopedShopRecords, search, statusFilter]);
+
+  const handleSelectShopkeeper = (emailVal) => {
+    setSelectedShopkeeper(emailVal);
+    setFefoPlan(null);
+  };
 
   const handleGenerateFefoPlan = async () => {
-    if (shopRecords.length === 0) {
-      onNotify('warning', 'Add at least one medicine to Shopkeeper Portal to generate an AI FEFO plan.');
+    if (scopedShopRecords.length === 0) {
+      onNotify('warning', 'No inventory batches found for the selected shopkeeper to analyze.');
+      return;
+    }
+    if (selectedShopkeeper === '__UNASSIGNED__') {
+      onNotify('warning', 'Select a specific shopkeeper email or All Shopkeepers to run the AI FEFO plan.');
       return;
     }
     setLoadingPlan(true);
     try {
-      const org = encodeURIComponent(profile?.pharmacyName || 'MedTrack Pharmacy');
-      const res = await fetch(`${API_BASE}/api/ai/shopkeeper-fefo-plan?pharmacy_name=${org}`, {
+      const params = new URLSearchParams();
+      params.set(
+        'pharmacy_name',
+        selectedShopkeeper !== 'ALL'
+          ? selectedShopkeeper
+          : profile?.pharmacyName || 'MedTrack Pharmacy'
+      );
+      if (selectedShopkeeper !== 'ALL') {
+        params.set('contact_email', selectedShopkeeper);
+      }
+      const res = await fetch(`${API_BASE}/api/ai/shopkeeper-fefo-plan?${params.toString()}`, {
         method: 'POST',
       });
       const data = await parseJsonSafe(res);
@@ -1244,10 +1011,15 @@ function ShopkeeperPortalView({
       setFefoPlan(data);
       setEmailSubject(data.supplier_return_email?.subject || '');
       setEmailBody(data.supplier_return_email?.body || '');
-      if (!supplierEmail && profile?.defaultEmail) {
-        setSupplierEmail(profile.defaultEmail);
+      if (!supplierEmail) {
+        setSupplierEmail(defaultSupplierEmail);
       }
-      onNotify('success', 'AI FEFO Action Plan & Supplier Return Email generated!');
+      onNotify(
+        'success',
+        selectedShopkeeper !== 'ALL'
+          ? `AI FEFO Action Plan generated for ${selectedShopkeeper}!`
+          : 'AI FEFO Action Plan & Supplier Return Email generated!'
+      );
     } catch (err) {
       onNotify('error', err.message || 'Failed to generate AI FEFO plan.');
     } finally {
@@ -1291,12 +1063,18 @@ function ShopkeeperPortalView({
   };
 
   const handleExportCsv = () => {
-    if (shopRecords.length === 0) {
-      onNotify('warning', 'No shopkeeper stock to export yet.');
+    if (filtered.length === 0) {
+      onNotify('warning', 'No shopkeeper stock matching the current filter to export.');
       return;
     }
-    downloadFefoCsv(shopRecords);
-    onNotify('success', `Exported ${shopRecords.length} FEFO batch(es) to CSV!`);
+    downloadFefoCsv(filtered, selectedShopkeeper);
+    const label =
+      selectedShopkeeper === 'ALL'
+        ? 'All Shopkeepers'
+        : selectedShopkeeper === '__UNASSIGNED__'
+        ? 'Unassigned'
+        : selectedShopkeeper;
+    onNotify('success', `Exported ${filtered.length} FEFO batch(es) for ${label} to CSV!`);
   };
 
   return (
@@ -1323,7 +1101,7 @@ function ShopkeeperPortalView({
             type="button"
             className="btn btn-ghost"
             onClick={handleExportCsv}
-            disabled={shopRecords.length === 0}
+            disabled={filtered.length === 0}
           >
             <Download size={16} />
             Export CSV
@@ -1361,7 +1139,10 @@ function ShopkeeperPortalView({
           <div className="card-header ai-panel-header">
             <div className="card-title-group">
               <Sparkles size={18} className="icon-teal" />
-              <h2>AI FEFO Action Plan &amp; Supplier Return Draft</h2>
+              <h2>
+                AI FEFO Action Plan &amp; Supplier Return Draft
+                {fefoPlan.shopkeeper_email ? ` — ${fefoPlan.shopkeeper_email}` : ''}
+              </h2>
             </div>
             <button
               type="button"
@@ -1407,7 +1188,12 @@ function ShopkeeperPortalView({
               <div className="supplier-email-header">
                 <div className="card-title-group">
                   <Mail size={16} className="icon-teal" />
-                  <h3>Auto-Drafted Supplier Return / Credit-Note Email</h3>
+                  <div>
+                    <h3>Auto-Drafted Supplier Return / Credit-Note Email</h3>
+                    <span className="text-muted" style={{ fontSize: '0.76rem' }}>
+                      Sent from: <strong>MedTrack AI Pharmacy &lt;{defaultSupplierEmail}&gt;</strong>
+                    </span>
+                  </div>
                 </div>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={handleCopyDraft}>
                   <Copy size={14} />
@@ -1417,12 +1203,12 @@ function ShopkeeperPortalView({
 
               <div className="form-grid compact-grid">
                 <label className="field">
-                  <span>Supplier / Distributor Email</span>
+                  <span>Supplier / Distributor Email (To — Editable)</span>
                   <div className="input-with-icon">
                     <Mail size={15} />
                     <input
                       type="email"
-                      placeholder="returns@distributor.com"
+                      placeholder="saniyashaik2619@gmail.com"
                       value={supplierEmail}
                       onChange={(e) => setSupplierEmail(e.target.value)}
                     />
@@ -1484,13 +1270,33 @@ function ShopkeeperPortalView({
         </div>
       )}
 
-      {/* Filter Toolbar */}
+      {/* Filter Toolbar (Email Isolation + Search + Status Tabs) */}
       <div className="toolbar-row">
+        <div className="email-filter-select">
+          <Mail size={15} className="icon-teal" />
+          <select
+            aria-label="Filter by shopkeeper email"
+            value={selectedShopkeeper}
+            disabled={Boolean(authUserEmail)}
+            onChange={(e) => handleSelectShopkeeper(e.target.value)}
+          >
+            <option value="ALL">All Shopkeepers ({shopRecords.length})</option>
+            {shopkeeperEmails.emails.map((email) => (
+              <option key={email} value={email}>
+                {email}
+              </option>
+            ))}
+            {shopkeeperEmails.hasUnassigned && (
+              <option value="__UNASSIGNED__">No Email Recorded</option>
+            )}
+          </select>
+        </div>
+
         <div className="search-box">
           <Search size={16} />
           <input
             type="text"
-            placeholder="Search by tablet name, batch number, serial ID, or email..."
+            placeholder="Search by tablet name, batch number, serial ID..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -1638,9 +1444,11 @@ function PatientBoxView({
   onGoToScanner,
   onNotify,
   profile,
+  authUserEmail,
 }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [selectedPatient, setSelectedPatient] = useState(authUserEmail || '');
   const [patientAge, setPatientAge] = useState(profile?.patientAge ?? 30);
   const [safetyReport, setSafetyReport] = useState(null);
   const [checkingSafety, setCheckingSafety] = useState(false);
@@ -1656,16 +1464,64 @@ function PatientBoxView({
     [records]
   );
 
-  const stats = useMemo(() => {
-    const expired = patientRecords.filter((r) => r.status === 'EXPIRED').length;
-    const soon = patientRecords.filter((r) => r.status === 'EXPIRING_SOON').length;
-    const safe = patientRecords.filter((r) => r.status === 'SAFE').length;
-    return { total: patientRecords.length, expired, soon, safe };
+  const patientEmails = useMemo(() => {
+    const set = new Set();
+    let hasUnassigned = false;
+    patientRecords.forEach((r) => {
+      const email = (r.contact_email || '').trim().toLowerCase();
+      if (email) set.add(email);
+      else hasUnassigned = true;
+    });
+    return {
+      emails: Array.from(set).sort(),
+      hasUnassigned,
+    };
   }, [patientRecords]);
+
+  // Auto-select authenticated user's email or first unique patient email so medicines aren't mixed
+  useEffect(() => {
+    if (authUserEmail) {
+      setSelectedPatient(authUserEmail);
+      return;
+    }
+    if (!selectedPatient) {
+      if (patientEmails.emails.length > 0) {
+        setSelectedPatient(patientEmails.emails[0]);
+      } else {
+        setSelectedPatient('ALL');
+      }
+      return;
+    }
+    if (
+      selectedPatient !== 'ALL' &&
+      selectedPatient !== '__UNASSIGNED__' &&
+      !patientEmails.emails.includes(selectedPatient)
+    ) {
+      setSelectedPatient(patientEmails.emails[0] || 'ALL');
+    }
+  }, [authUserEmail, patientEmails, selectedPatient]);
+
+  const scopedPatientRecords = useMemo(() => {
+    if (!selectedPatient || selectedPatient === 'ALL') return patientRecords;
+    if (selectedPatient === '__UNASSIGNED__') {
+      return patientRecords.filter((r) => !(r.contact_email || '').trim());
+    }
+    return patientRecords.filter(
+      (r) => (r.contact_email || '').trim().toLowerCase() === selectedPatient
+    );
+  }, [patientRecords, selectedPatient]);
+
+  const stats = useMemo(() => {
+    const expired = scopedPatientRecords.filter((r) => r.status === 'EXPIRED').length;
+    const soon = scopedPatientRecords.filter((r) => r.status === 'EXPIRING_SOON').length;
+    const safe = scopedPatientRecords.filter((r) => r.status === 'SAFE').length;
+    const activeCount = scopedPatientRecords.filter((r) => r.status !== 'EXPIRED').length;
+    return { total: scopedPatientRecords.length, expired, soon, safe, activeCount };
+  }, [scopedPatientRecords]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return patientRecords.filter((r) => {
+    return scopedPatientRecords.filter((r) => {
       if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -1674,7 +1530,12 @@ function PatientBoxView({
         (r.qr_or_serial_text || '').toLowerCase().includes(q)
       );
     });
-  }, [patientRecords, search, statusFilter]);
+  }, [scopedPatientRecords, search, statusFilter]);
+
+  const handleSelectPatient = (emailVal) => {
+    setSelectedPatient(emailVal);
+    setSafetyReport(null);
+  };
 
   const handleRunSafetyCheck = async () => {
     const numericAge = Number(patientAge);
@@ -1682,19 +1543,34 @@ function PatientBoxView({
       onNotify('warning', 'Please enter a valid patient age between 0 and 120.');
       return;
     }
-    if (patientRecords.length === 0) {
-      onNotify('warning', 'Add at least one medicine to Patient Box before running AI safety check.');
+    if (selectedPatient === 'ALL' && patientEmails.emails.length > 1) {
+      onNotify(
+        'warning',
+        'Please select a specific Patient Email first so medicines from different people are not mixed.'
+      );
+      return;
+    }
+    if (selectedPatient === '__UNASSIGNED__') {
+      onNotify('warning', 'Select a specific patient email with saved medicines to run the check.');
+      return;
+    }
+    if (scopedPatientRecords.length === 0) {
+      onNotify('warning', 'No medicines saved for this patient yet.');
       return;
     }
 
     setCheckingSafety(true);
     try {
+      const targetEmail =
+        selectedPatient && selectedPatient !== 'ALL' ? selectedPatient : '';
       const res = await fetch(`${API_BASE}/api/ai/patient-safety`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           patient_age: numericAge,
           patient_name: profile?.userName || '',
+          contact_email: targetEmail,
+          active_only: true,
         }),
       });
       const data = await parseJsonSafe(res);
@@ -1702,7 +1578,9 @@ function PatientBoxView({
       setSafetyReport(data);
       onNotify(
         data.overall_risk === 'HIGH' ? 'warning' : 'success',
-        `AI Safety & Age Dosage Check complete for age ${numericAge} (${data.overall_risk} risk).`
+        `AI Safety & Age Dosage Check complete${
+          targetEmail ? ` for ${targetEmail}` : ''
+        } (Age ${numericAge} — ${data.overall_risk} risk).`
       );
     } catch (err) {
       onNotify('error', err.message || 'Could not complete AI drug-interaction check.');
@@ -1740,8 +1618,28 @@ function PatientBoxView({
         <div className="ai-panel-body">
           <div className="age-checker-bar">
             <div className="age-input-group">
+              <div className="email-filter-select compact-select">
+                <User size={15} className="icon-teal" />
+                <select
+                  aria-label="Select patient email"
+                  value={selectedPatient || 'ALL'}
+                  disabled={Boolean(authUserEmail)}
+                  onChange={(e) => handleSelectPatient(e.target.value)}
+                >
+                  {patientEmails.emails.map((email) => (
+                    <option key={email} value={email}>
+                      {email}
+                    </option>
+                  ))}
+                  {patientEmails.hasUnassigned && (
+                    <option value="__UNASSIGNED__">No Email Recorded</option>
+                  )}
+                  <option value="ALL">All Patients ({patientRecords.length})</option>
+                </select>
+              </div>
+
               <label htmlFor="patient-age-input">
-                <strong>Patient Age (Years):</strong>
+                <strong>Age:</strong>
               </label>
               <input
                 id="patient-age-input"
@@ -1774,7 +1672,7 @@ function PatientBoxView({
             <button
               type="button"
               className="btn btn-ai"
-              disabled={checkingSafety || patientRecords.length === 0}
+              disabled={checkingSafety || scopedPatientRecords.length === 0}
               onClick={handleRunSafetyCheck}
             >
               <Sparkles size={16} />
@@ -1794,8 +1692,13 @@ function PatientBoxView({
                 </div>
                 <div className="banner-copy">
                   <div className="banner-title">
-                    OVERALL RISK: {safetyReport.overall_risk} • {safetyReport.age_group} (
-                    {safetyReport.medicines_analyzed} medicines checked)
+                    OVERALL RISK: {safetyReport.overall_risk} • {safetyReport.age_group}
+                    {safetyReport.patient_email ? ` • ${safetyReport.patient_email}` : ''} (
+                    {safetyReport.medicines_analyzed} active checked
+                    {safetyReport.expired_excluded_count > 0
+                      ? `, ${safetyReport.expired_excluded_count} expired excluded`
+                      : ''}
+                    )
                   </div>
                   <p>{safetyReport.summary}</p>
                 </div>
@@ -1896,8 +1799,11 @@ function PatientBoxView({
         <div className="patient-emergency-banner">
           <AlertOctagon size={24} />
           <div>
-            <strong>DO NOT CONSUME EXPIRED TABLETS:</strong> You have{' '}
-            <strong>{stats.expired}</strong> expired medicine{stats.expired > 1 ? 's' : ''} in your
+            <strong>DO NOT CONSUME EXPIRED TABLETS:</strong>{' '}
+            {selectedPatient && selectedPatient !== 'ALL' && selectedPatient !== '__UNASSIGNED__'
+              ? `${selectedPatient} has `
+              : 'You have '}
+            <strong>{stats.expired}</strong> expired medicine{stats.expired > 1 ? 's' : ''} in this
             home cabinet. Discard safely and consult a pharmacist before taking any dose.
           </div>
         </div>
@@ -1907,13 +1813,36 @@ function PatientBoxView({
         <div className="info-callout callout-warn">
           <AlertTriangle size={18} />
           <div>
-            <strong>Refill Reminder:</strong> {stats.soon} medicine{stats.soon > 1 ? 's' : ''} in
-            your home box will expire within 60 days. Plan replacements early.
+            <strong>Refill Reminder:</strong> {stats.soon} medicine{stats.soon > 1 ? 's' : ''} in{' '}
+            {selectedPatient && selectedPatient !== 'ALL' && selectedPatient !== '__UNASSIGNED__'
+              ? `${selectedPatient}'s`
+              : 'this'}{' '}
+            home box will expire within 60 days. Plan replacements early.
           </div>
         </div>
       )}
 
       <div className="toolbar-row">
+        <div className="email-filter-select">
+          <Mail size={15} className="icon-teal" />
+          <select
+            aria-label="Filter patient box by email"
+            value={selectedPatient || 'ALL'}
+            disabled={Boolean(authUserEmail)}
+            onChange={(e) => handleSelectPatient(e.target.value)}
+          >
+            {patientEmails.emails.map((email) => (
+              <option key={email} value={email}>
+                {email}
+              </option>
+            ))}
+            {patientEmails.hasUnassigned && (
+              <option value="__UNASSIGNED__">No Email Recorded</option>
+            )}
+            <option value="ALL">All Patients ({patientRecords.length})</option>
+          </select>
+        </div>
+
         <div className="search-box">
           <Search size={16} />
           <input
@@ -2178,8 +2107,9 @@ function AlertsDrawer({
    ROOT APPLICATION SHELL
    ========================================================================== */
 export default function App() {
-  const [activeView, setActiveView] = useState('overview');
+  const [activeView, setActiveView] = useState('scanner');
   const [profile, setProfile] = useState(() => loadSavedProfile());
+  const [authUserEmail] = useState(() => getSupabaseAuthEmail());
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [healthInfo, setHealthInfo] = useState(null);
@@ -2217,7 +2147,8 @@ export default function App() {
 
   const fetchRecords = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/records`);
+      const headers = authUserEmail ? { 'X-User-Email': authUserEmail } : {};
+      const res = await fetch(`${API_BASE}/api/records`, { headers });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setRecords(Array.isArray(data) ? data : []);
@@ -2226,7 +2157,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, authUserEmail]);
 
   const fetchHealth = useCallback(async () => {
     try {
@@ -2364,11 +2295,11 @@ export default function App() {
         <div className="nav-inner">
           <div
             className="brand"
-            onClick={() => setActiveView('overview')}
+            onClick={() => setActiveView('scanner')}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') setActiveView('overview');
+              if (e.key === 'Enter') setActiveView('scanner');
             }}
           >
             <div className="brand-mark">
@@ -2381,14 +2312,6 @@ export default function App() {
           </div>
 
           <nav className="nav-tabs" aria-label="Primary modules">
-            <button
-              type="button"
-              className={`nav-tab ${activeView === 'overview' ? 'active' : ''}`}
-              onClick={() => setActiveView('overview')}
-            >
-              <Home size={16} />
-              <span>Overview</span>
-            </button>
             <button
               type="button"
               className={`nav-tab ${activeView === 'scanner' ? 'active' : ''}`}
@@ -2434,22 +2357,11 @@ export default function App() {
 
       {/* Main View Content */}
       <main className="main-container">
-        {activeView === 'overview' && (
-          <HomeOverviewView
-            records={records}
-            profile={profile}
-            onSaveProfile={handleSaveProfile}
-            onNavigate={setActiveView}
-            onSendAlert={handleSendAlert}
-            alertingId={alertingId}
-          />
-        )}
         {activeView === 'scanner' && (
           <CameraScannerView
             onRecordSaved={handleRecordSaved}
             onNotify={addToast}
             healthInfo={healthInfo}
-            defaultEmail={profile.defaultEmail}
           />
         )}
         {activeView === 'shopkeeper' && (
@@ -2463,6 +2375,8 @@ export default function App() {
             onGoToScanner={() => setActiveView('scanner')}
             onNotify={addToast}
             profile={profile}
+            authUserEmail={authUserEmail}
+            senderEmail={healthInfo?.sender_email || ''}
           />
         )}
         {activeView === 'patient' && (
@@ -2476,6 +2390,8 @@ export default function App() {
             onGoToScanner={() => setActiveView('scanner')}
             onNotify={addToast}
             profile={profile}
+            authUserEmail={authUserEmail}
+            senderEmail={healthInfo?.sender_email || ''}
           />
         )}
       </main>

@@ -105,6 +105,11 @@ class AlertsSummaryResponse(BaseModel):
 class PatientSafetyRequest(BaseModel):
     patient_age: int = Field(..., ge=0, le=120, description="Patient age in years")
     patient_name: str = Field(default="", max_length=100)
+    contact_email: str = Field(default="", max_length=200, description="Isolate analysis to this patient email")
+    active_only: bool = Field(
+        default=True,
+        description="Analyze only active/non-expired medicines for drug interactions and dosage",
+    )
 
 
 class DrugInteractionItem(BaseModel):
@@ -128,7 +133,9 @@ class AgeDosageItem(BaseModel):
 class PatientSafetyResponse(BaseModel):
     patient_age: int
     age_group: str
+    patient_email: str = ""
     medicines_analyzed: int
+    expired_excluded_count: int = 0
     overall_risk: Literal["LOW", "MODERATE", "HIGH"] = "LOW"
     summary: str
     interactions: list[DrugInteractionItem] = Field(default_factory=list)
@@ -156,6 +163,7 @@ class SupplierReturnEmailDraft(BaseModel):
 
 
 class ShopkeeperFefoPlanResponse(BaseModel):
+    shopkeeper_email: str = ""
     batches_analyzed: int
     expired_batches: int
     critical_10d_batches: int

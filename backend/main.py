@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -106,6 +106,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
                 "gmail_smtp": live_settings.has_gmail,
                 "twilio_messaging": live_settings.has_twilio,
             },
+            "sender_email": live_settings.effective_brevo_sender or live_settings.gmail_address or "",
             "expiry_warning_days": live_settings.expiry_warning_days,
             "scheduler": {
                 "enabled": scheduler is not None,
@@ -130,9 +131,16 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         status: Optional[ExpiryStatusType] = Query(
             default=None, description="Filter by SAFE, EXPIRING_SOON, or EXPIRED"
         ),
+        contact_email: Optional[str] = Query(
+            default=None, description="Isolate records to a specific shopkeeper or patient email"
+        ),
+        x_user_email: Optional[str] = Header(
+            default=None, description="Optional authenticated Supabase user email for automatic isolation"
+        ),
     ):
-        """Returns medicines sorted by earliest expiry date (FEFO — First-Expired, First-Out)."""
-        records = repo.list_records(role=role)
+        """Returns medicines sorted by earliest expiry date (FEFO), optionally isolated by email."""
+        effective_email = contact_email or x_user_email
+        records = repo.list_records(role=role, contact_email=effective_email)
         if status:
             records = [r for r in records if r.status == status]
         return records
@@ -215,25 +223,43 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         return run_reminder_expiry_check(repo, live_settings, deduplicate_today=False)
 
     @app.post("/api/ai/patient-safety", response_model=PatientSafetyResponse)
-    def ai_patient_safety_check(payload: PatientSafetyRequest):
-        """Runs Gemini AI drug-interaction check and age-appropriate dosage guidance across all Patient Box medicines."""
+    def ai_patient_safety_check(
+        payload: PatientSafetyRequest,
+        x_user_email: Optional[str] = Header(default=None),
+    ):
+        """Runs Gemini AI drug-interaction check and age-appropriate dosage guidance for a specific patient's active medicines."""
         live_settings = custom_settings or get_settings()
-        patient_records = repo.list_records(role="patient")
+        target_email = (payload.contact_email or x_user_email or "").strip()
+        if target_email.upper() == "ALL":
+            target_email = ""
+        patient_records = repo.list_records(role="patient", contact_email=target_email or None)
         return analyze_patient_safety_and_dosage(
             records=patient_records,
             patient_age=payload.patient_age,
             settings=live_settings,
+            patient_email=target_email,
+            active_only=payload.active_only,
         )
 
     @app.post("/api/ai/shopkeeper-fefo-plan", response_model=ShopkeeperFefoPlanResponse)
-    def ai_shopkeeper_fefo_plan(pharmacy_name: str = Query(default="MedTrack Pharmacy", max_length=120)):
-        """Generates a Gemini AI FEFO clearance/return action plan and auto-drafted supplier return email."""
+    def ai_shopkeeper_fefo_plan(
+        pharmacy_name: str = Query(default="MedTrack Pharmacy", max_length=120),
+        contact_email: Optional[str] = Query(
+            default=None, description="Isolate FEFO action plan to a specific shopkeeper email"
+        ),
+        x_user_email: Optional[str] = Header(default=None),
+    ):
+        """Generates a Gemini AI FEFO clearance/return action plan and auto-drafted supplier return email for the selected shopkeeper."""
         live_settings = custom_settings or get_settings()
-        shop_records = repo.list_records(role="shopkeeper")
+        target_email = (contact_email or x_user_email or "").strip()
+        if target_email.upper() == "ALL":
+            target_email = ""
+        shop_records = repo.list_records(role="shopkeeper", contact_email=target_email or None)
         return generate_shopkeeper_fefo_plan(
             records=shop_records,
             pharmacy_name=pharmacy_name,
             settings=live_settings,
+            shopkeeper_email=target_email,
         )
 
     @app.post("/api/ai/send-supplier-email", response_model=SendSupplierEmailResponse)

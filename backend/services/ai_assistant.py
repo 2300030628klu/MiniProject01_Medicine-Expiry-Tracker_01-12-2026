@@ -114,21 +114,48 @@ def analyze_patient_safety_and_dosage(
     records: list[MedicineRecord],
     patient_age: int,
     settings: Settings,
+    patient_email: str = "",
+    active_only: bool = True,
 ) -> PatientSafetyResponse:
     """
-    Runs Gemini clinical safety analysis on all medicines in the Patient Box:
-    - Drug-drug interactions
+    Runs Gemini clinical safety analysis on a specific patient's medicines:
+    - Drug-drug interactions (strictly on active/non-expired medicines when active_only=True)
     - Duplicate active ingredients
     - Age-appropriate dosage guidance & limits based on patient_age
     """
     age_group = _classify_age_group(patient_age)
+    expired_records = [r for r in records if r.status == "EXPIRED"]
+    active_records = [r for r in records if r.status != "EXPIRED"] if active_only else list(records)
+    expired_excluded = len(expired_records) if active_only else 0
+    who_label = f" ({patient_email})" if patient_email else ""
+
     if not records:
         return PatientSafetyResponse(
             patient_age=patient_age,
             age_group=age_group,
+            patient_email=patient_email,
             medicines_analyzed=0,
+            expired_excluded_count=0,
             overall_risk="LOW",
-            summary="No medicines are currently saved in your Patient Box. Scan or add medicines to run an AI interaction and age-dosage check.",
+            summary=f"No medicines are currently saved in this Patient Box{who_label}. Scan or add medicines to run an AI interaction and age-dosage check.",
+            interactions=[],
+            duplicate_ingredients=[],
+            age_dosage_guide=[],
+        )
+
+    if active_only and not active_records:
+        return PatientSafetyResponse(
+            patient_age=patient_age,
+            age_group=age_group,
+            patient_email=patient_email,
+            medicines_analyzed=0,
+            expired_excluded_count=expired_excluded,
+            overall_risk="HIGH",
+            summary=(
+                f"All {expired_excluded} medicine(s) saved for{who_label or ' this patient'} are EXPIRED "
+                "and were excluded from dosage guidance. Do NOT consume expired tablets — discard safely "
+                "and consult a doctor or pharmacist for fresh replacements."
+            ),
             interactions=[],
             duplicate_ingredients=[],
             age_dosage_guide=[],
@@ -136,13 +163,13 @@ def analyze_patient_safety_and_dosage(
 
     med_list_text = "\n".join(
         f"- {r.tablet_name} | Expiry: {r.expiry_date} ({r.status}, {r.days_remaining} days remaining) | Batch: {r.batch_number or 'N/A'}"
-        for r in records
+        for r in active_records
     )
 
     prompt = f"""You are MedTrack AI, a clinical pharmacist decision-support assistant.
-Analyze this home Patient Box for a patient aged {patient_age} years ({age_group}).
+Analyze ONLY the active (non-expired) medicines in the home Patient Box for patient{who_label} aged {patient_age} years ({age_group}).
 
-Medicines in Patient Box:
+Active Medicines for this Patient:
 {med_list_text}
 
 Perform THREE checks carefully:
@@ -186,7 +213,7 @@ No markdown fences. Be concise, accurate, and conservative on safety."""
     raw_risk = str(data.get("overall_risk") or "MODERATE").upper()
     if raw_risk not in {"LOW", "MODERATE", "HIGH"}:
         raw_risk = "MODERATE"
-    if any(r.status == "EXPIRED" for r in records):
+    if any(r.status == "EXPIRED" for r in active_records):
         raw_risk = "HIGH"
 
     interactions: list[DrugInteractionItem] = []
@@ -230,7 +257,9 @@ No markdown fences. Be concise, accurate, and conservative on safety."""
     return PatientSafetyResponse(
         patient_age=patient_age,
         age_group=age_group,
-        medicines_analyzed=len(records),
+        patient_email=patient_email,
+        medicines_analyzed=len(active_records),
+        expired_excluded_count=expired_excluded,
         overall_risk=raw_risk,
         summary=str(data.get("summary") or "AI safety and age-dosage analysis completed.").strip(),
         interactions=interactions,
@@ -243,10 +272,11 @@ def generate_shopkeeper_fefo_plan(
     records: list[MedicineRecord],
     pharmacy_name: str,
     settings: Settings,
+    shopkeeper_email: str = "",
 ) -> ShopkeeperFefoPlanResponse:
     """
     Generates an AI-driven FEFO (First-Expired, First-Out) inventory action plan
-    plus a ready-to-send Supplier Return / Credit-Note email draft.
+    plus a ready-to-send Supplier Return / Credit-Note email draft for the selected shopkeeper.
     """
     expired = [r for r in records if r.status == "EXPIRED"]
     crit_10 = [r for r in records if r.status == "EXPIRING_SOON" and r.days_remaining <= 10]
@@ -254,11 +284,12 @@ def generate_shopkeeper_fefo_plan(
 
     if not records:
         return ShopkeeperFefoPlanResponse(
+            shopkeeper_email=shopkeeper_email,
             batches_analyzed=0,
             expired_batches=0,
             critical_10d_batches=0,
             reminder_30d_batches=0,
-            executive_summary="No inventory batches are currently stored in the Shopkeeper Portal. Scan medicine stock to generate an AI FEFO action plan.",
+            executive_summary="No inventory batches are currently stored for this shopkeeper. Scan medicine stock to generate an AI FEFO action plan.",
             action_items=[],
             supplier_return_email=SupplierReturnEmailDraft(
                 subject="Supplier Return Request — No Urgent Batches",
@@ -270,7 +301,7 @@ def generate_shopkeeper_fefo_plan(
         f"- {r.tablet_name} | Batch: {r.batch_number or 'N/A'} | Serial/QR: {r.qr_or_serial_text or 'N/A'} | Expiry: {r.expiry_date} ({r.status}, {r.days_remaining} days)"
         for r in records
     )
-    sender_org = pharmacy_name.strip() or "MedTrack Pharmacy"
+    sender_org = shopkeeper_email.strip() or pharmacy_name.strip() or "MedTrack Pharmacy"
 
     prompt = f"""You are MedTrack AI, an expert retail pharmacy FEFO (First-Expired, First-Out) inventory strategist.
 Analyze this pharmacy inventory for "{sender_org}":
@@ -339,6 +370,7 @@ No markdown fences."""
     )
 
     return ShopkeeperFefoPlanResponse(
+        shopkeeper_email=shopkeeper_email,
         batches_analyzed=len(records),
         expired_batches=len(expired),
         critical_10d_batches=len(crit_10),

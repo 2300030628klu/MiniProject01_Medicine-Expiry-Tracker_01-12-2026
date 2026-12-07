@@ -545,3 +545,120 @@ def test_ai_patient_safety_and_shopkeeper_fefo_endpoints(tmp_path):
                 assert mail_resp.json()["sent"] is True
 
     asyncio.run(_run())
+
+
+def test_per_email_isolation_shopkeeper_and_patient(tmp_path):
+    """Verifies Shopkeeper Portal & Patient Box data and AI reports are strictly isolated by contact_email."""
+    app = _make_test_app(tmp_path)
+    active_date = (date.today() + timedelta(days=40)).isoformat()
+    expired_date = (date.today() - timedelta(days=15)).isoformat()
+
+    captured_prompts = []
+
+    def _fake_gemini(prompt, _settings):
+        captured_prompts.append(prompt)
+        if "Patient Box" in prompt:
+            return {
+                "overall_risk": "LOW",
+                "summary": "Safe active medicines for patient A.",
+                "interactions": [],
+                "duplicate_ingredients": [],
+                "age_dosage_guide": [],
+            }
+        return {
+            "executive_summary": "FEFO plan for Shopkeeper A only.",
+            "action_items": [],
+            "supplier_return_email": {"subject": "Return A", "body": "Batch A only."},
+        }
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # Two different shopkeepers
+            await client.post(
+                "/api/records",
+                json={
+                    "role": "shopkeeper",
+                    "tablet_name": "ShopA-Cetirizine",
+                    "batch_number": "SA-01",
+                    "expiry_date": active_date,
+                    "contact_email": "shopA@pharmacy.com",
+                    "auto_alert": False,
+                },
+            )
+            await client.post(
+                "/api/records",
+                json={
+                    "role": "shopkeeper",
+                    "tablet_name": "ShopB-Metformin",
+                    "batch_number": "SB-02",
+                    "expiry_date": active_date,
+                    "contact_email": "shopB@pharmacy.com",
+                    "auto_alert": False,
+                },
+            )
+
+            # Two different patients (Patient A has 1 active + 1 expired; Patient B has 1 active)
+            await client.post(
+                "/api/records",
+                json={
+                    "role": "patient",
+                    "tablet_name": "PatientA-ActiveTab",
+                    "expiry_date": active_date,
+                    "contact_email": "patientA@home.com",
+                    "auto_alert": False,
+                },
+            )
+            await client.post(
+                "/api/records",
+                json={
+                    "role": "patient",
+                    "tablet_name": "PatientA-ExpiredTab",
+                    "expiry_date": expired_date,
+                    "contact_email": "patientA@home.com",
+                    "auto_alert": False,
+                },
+            )
+            await client.post(
+                "/api/records",
+                json={
+                    "role": "patient",
+                    "tablet_name": "PatientB-OtherTab",
+                    "expiry_date": active_date,
+                    "contact_email": "patientB@home.com",
+                    "auto_alert": False,
+                },
+            )
+
+            # Query isolation by contact_email and X-User-Email header
+            shop_a = (await client.get("/api/records?role=shopkeeper&contact_email=shopA@pharmacy.com")).json()
+            assert [r["tablet_name"] for r in shop_a] == ["ShopA-Cetirizine"]
+
+            header_b = (await client.get("/api/records?role=patient", headers={"X-User-Email": "patientB@home.com"})).json()
+            assert [r["tablet_name"] for r in header_b] == ["PatientB-OtherTab"]
+
+            with patch("services.ai_assistant._call_gemini_json", side_effect=_fake_gemini):
+                # Shopkeeper AI FEFO plan strictly for shopA@pharmacy.com
+                sf = await client.post("/api/ai/shopkeeper-fefo-plan?contact_email=shopA@pharmacy.com")
+                assert sf.status_code == 200
+                sf_body = sf.json()
+                assert sf_body["batches_analyzed"] == 1
+                assert sf_body["shopkeeper_email"] == "shopA@pharmacy.com"
+                assert "ShopA-Cetirizine" in captured_prompts[-1]
+                assert "ShopB-Metformin" not in captured_prompts[-1]
+
+                # Patient AI Safety check strictly for patientA@home.com (active-only: excludes expired & Patient B!)
+                ps = await client.post(
+                    "/api/ai/patient-safety",
+                    json={"patient_age": 35, "contact_email": "patientA@home.com", "active_only": True},
+                )
+                assert ps.status_code == 200
+                ps_body = ps.json()
+                assert ps_body["patient_email"] == "patientA@home.com"
+                assert ps_body["medicines_analyzed"] == 1
+                assert ps_body["expired_excluded_count"] == 1
+                assert "PatientA-ActiveTab" in captured_prompts[-1]
+                assert "PatientA-ExpiredTab" not in captured_prompts[-1]
+                assert "PatientB-OtherTab" not in captured_prompts[-1]
+
+    asyncio.run(_run())
