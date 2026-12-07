@@ -901,13 +901,13 @@ function ShopkeeperPortalView({
   authUserEmail,
   senderEmail,
 }) {
-  const defaultSupplierEmail = senderEmail || 'saniyashaik2619@gmail.com';
+  const senderDisplayEmail = senderEmail || 'saniyashaik2619@gmail.com';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedShopkeeper, setSelectedShopkeeper] = useState(authUserEmail || 'ALL');
   const [fefoPlan, setFefoPlan] = useState(null);
   const [loadingPlan, setLoadingPlan] = useState(false);
-  const [supplierEmail, setSupplierEmail] = useState(defaultSupplierEmail);
+  const [supplierEmail, setSupplierEmail] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
   const [sendingSupplier, setSendingSupplier] = useState(false);
@@ -1011,9 +1011,6 @@ function ShopkeeperPortalView({
       setFefoPlan(data);
       setEmailSubject(data.supplier_return_email?.subject || '');
       setEmailBody(data.supplier_return_email?.body || '');
-      if (!supplierEmail) {
-        setSupplierEmail(defaultSupplierEmail);
-      }
       onNotify(
         'success',
         selectedShopkeeper !== 'ALL'
@@ -1191,7 +1188,7 @@ function ShopkeeperPortalView({
                   <div>
                     <h3>Auto-Drafted Supplier Return / Credit-Note Email</h3>
                     <span className="text-muted" style={{ fontSize: '0.76rem' }}>
-                      Sent from: <strong>MedTrack AI Pharmacy &lt;{defaultSupplierEmail}&gt;</strong>
+                      Sent from: <strong>MedTrack AI Pharmacy &lt;{senderDisplayEmail}&gt;</strong>
                     </span>
                   </div>
                 </div>
@@ -1203,12 +1200,13 @@ function ShopkeeperPortalView({
 
               <div className="form-grid compact-grid">
                 <label className="field">
-                  <span>Supplier / Distributor Email (To — Editable)</span>
+                  <span>Supplier / Distributor Email (To)</span>
                   <div className="input-with-icon">
                     <Mail size={15} />
                     <input
                       type="email"
-                      placeholder="saniyashaik2619@gmail.com"
+                      autoComplete="off"
+                      placeholder="Enter supplier / distributor email"
                       value={supplierEmail}
                       onChange={(e) => setSupplierEmail(e.target.value)}
                     />
